@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>시군구 월세 지도</title>
+<title>읍면동 월세 지도</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -46,7 +46,7 @@ h1{font-size:1.12rem;line-height:1.3;font-weight:600;margin:0 0 3px;letter-spaci
 .grid button[aria-pressed="true"],.yrs button[aria-pressed="true"],.seg button[aria-pressed="true"]{background:var(--btn-on);color:var(--btn-on-ink);border-color:var(--btn-on);font-weight:600}
 .grid button[aria-pressed="true"] small{color:inherit;opacity:.75}
 .yrs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}#years{grid-template-columns:repeat(3,1fr)}#pers{grid-template-columns:repeat(3,1fr)}
-#var button:first-child{grid-column:1/-1}
+#var{grid-template-columns:repeat(3,1fr)}#var button:first-child{grid-column:1/-1}
 .two{display:grid;grid-template-columns:2fr 3fr;gap:8px}.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
 .yrs+.lab{margin-top:6px}
 .yrs button{font-variant-numeric:tabular-nums}.yrs .part{font-size:.66rem;margin-left:2px;opacity:.8}
@@ -94,13 +94,13 @@ button:focus-visible,#q:focus-visible{outline:2px solid #C0622D;outline-offset:1
 </style>
 </head>
 <body>
-<svg id="map" role="img" aria-label="시군구별 월세 추정치 지도"></svg>
+<svg id="map" role="img" aria-label="읍면동별 월세 추정치 지도"></svg>
 <section id="head" class="panel">
-  <div class="top"><h1>시군구 월세 지도</h1><button id="toggle" class="toggle" aria-expanded="false" aria-controls="ctrl">설정 ▾</button></div>
+  <div class="top"><h1>읍면동 월세 지도</h1><button id="toggle" class="toggle" aria-expanded="false" aria-controls="ctrl">설정 ▾</button></div>
   <p class="cur" id="cur"></p>
   <div id="ctrl">
-    <p class="sub">국토교통부 전월세 실거래가로 추정한 월세(만원)를 시군구·주택유형별로 보여 줘요. '전체'는 모든 주택유형을 합쳐 추정한 값이에요. 2015~2025년, 2025년 시군구 경계 기준이에요.</p>
-    <div class="row"><input id="q" list="dongs" placeholder="시군구 이름으로 찾기 (예: 강남구)" autocomplete="off" aria-label="시군구 이름으로 찾기"><datalist id="dongs"></datalist></div>
+    <p class="sub">국토교통부 전월세 실거래가로 추정한 월세(만원)를 읍면동·주택유형별로 보여 줘요. '전체'는 아파트·연립다세대·오피스텔을 합쳐 추정한 값이에요(단독·다가구는 읍면동 자료가 없어요). 2015~2025년, 2025년 행정동 경계 기준이에요.</p>
+    <div class="row"><input id="q" list="dongs" placeholder="동 이름으로 찾기 (예: 대치2동)" autocomplete="off" aria-label="동 이름으로 찾기"><datalist id="dongs"></datalist></div>
     <div class="row"><p class="lab">주택유형</p><div class="grid" id="var"></div></div>
     <div class="row"><p class="lab">값</p><div class="seg" id="stat"></div></div>
     <div class="row"><p class="lab">평균 기간</p><div class="seg" id="win"></div></div>
@@ -125,10 +125,14 @@ const err=m=>{ const e=document.getElementById('err'); e.style.display='block'; 
 if(!window.d3||!window.topojson){ err('지도 라이브러리를 불러오지 못했어요. 저장소에 lib 폴더가 있는지 확인하세요.'); return; }
 if(location.protocol==='file:'){ err('파일을 더블클릭해 열면 자료를 읽을 수 없어요. GitHub Pages 주소로 열어 주세요.'); return; }
 const getJSON=async f=>{ const r=await fetch(f).catch(()=>{ throw f+' 를 받지 못했어요.'; }); if(!r.ok) throw f+' 가 없어요(HTTP '+r.status+').'; return r.json(); };
-let D,BND; try{ [D,BND]=await Promise.all([getJSON('data/mrent.json'),getJSON('data/bnd.topo.json')]); }catch(e){ err(String(e)); return; }
+// 자료: 동 목록(meta)과 경계는 처음에, 유형별 값은 그 유형을 처음 볼 때 받아요(첫 유형을 그린 뒤 나머지도 미리 받아 둬요)
+const H0=new URLSearchParams(location.hash.slice(1)), T0=['all','apt','dsd','off'].includes(H0.get('v'))? H0.get('v') : 'all';  // 첫 화면: 전체
+let D,BND; const VT={};
+try{ let v0; [D,BND,v0]=await Promise.all([getJSON('data/drent_meta.json'),getJSON('data/bnd.topo.json'),getJSON(`data/drent_${T0}.json`)]); VT[T0]=v0; }catch(e){ err(String(e)); return; }
+const loading={}; const need=t=> VT[t]? Promise.resolve() : (loading[t]=loading[t]||getJSON(`data/drent_${t}.json`).then(v=>{ VT[t]=v; }).catch(()=>{}));
 const N=D.cd.length, Y=D.years, NY=Y.length;
-const VARS=[{k:'all',n:'전체 (모든 주택유형)'},{k:'apt',n:'아파트'},{k:'sf',n:'단독·다가구'},{k:'dsd',n:'연립·다세대'},{k:'off',n:'오피스텔'}];
-const TN={all:'전체 주택',apt:'아파트',sf:'단독·다가구',dsd:'연립·다세대',off:'오피스텔'};
+const VARS=[{k:'all',n:'전체 (아파트·연립·오피스텔)'},{k:'apt',n:'아파트'},{k:'dsd',n:'연립·다세대'},{k:'off',n:'오피스텔'}];
+const TN={all:'전체 주택',apt:'아파트',dsd:'연립·다세대',off:'오피스텔'};
 const STATS=[{k:'avg',n:'평균'},{k:'p25',n:'25백분위'},{k:'p50',n:'중위값'},{k:'p75',n:'75백분위'}], SN={avg:'평균',p25:'25백분위수',p50:'중위값',p75:'75백분위수'};
 const WINS=[{k:'y',n:'그 해'},{k:'m3',n:'최근 3년'},{k:'m5',n:'최근 5년'}], WN={y:'',m3:' · 최근 3년 평균',m5:' · 최근 5년 평균'};
 const VN=new Proxy({},{get:(o,k)=>`${TN[k]} 월세 ${SN[S.st]}${WN[S.w]}`});
@@ -136,12 +140,13 @@ const VN=new Proxy({},{get:(o,k)=>`${TN[k]} 월세 ${SN[S.st]}${WN[S.w]}`});
 // 기간: 이웃한 두 연도마다 하나 + 처음 → 끝 (예: 2015-2020, 2020-2025, 2015-2025)
 // 기간 변화: 2015→2020, 2020→2025, 2015→2025 (자료에 있는 연도만)
 const PER=[[2015,2020],[2020,2025],[2015,2025]].map(([a,b])=>[Y.indexOf(a),Y.indexOf(b)]).filter(([a,b])=>a>=0&&b>=0), pid=([a,b])=>`${Y[a]}-${Y[b]}`;
-const S={v:'apt',st:'p50',w:'m5',y:Y[NY-1],pin:-1};
+const S={v:T0,st:'p50',w:'m5',y:Y[NY-1],pin:-1};
 { const h=new URLSearchParams(location.hash.slice(1)), y=h.get('y'); if(TN[h.get('v')]) S.v=h.get('v'); if(SN[h.get('s')]) S.st=h.get('s'); if(h.get('w')&&WN[h.get('w')]!==undefined) S.w=h.get('w');
   if(y==='chg') S.y=pid([0,NY-1]); else if(PER.some(p=>pid(p)===y)) S.y=y; else if([2015,2020,2025].includes(+y)&&Y.includes(+y)) S.y=+y; }
 const isChg=()=>typeof S.y==='string';
 const per=()=>PER.find(p=>pid(p)===S.y);
-const val=(yi,i,k=S.v)=>D.v[`${k}_${S.st}_${S.w}`][yi][i];
+// 값은 천원 단위 정수로 저장 → 만원으로 바꿔 써요
+const val=(yi,i,k=S.v)=>{ const t=VT[k]; if(!t) return null; const x=t[`${S.st}_${S.w}`][yi][i]; return x==null? null : x/10; };
 // 변화는 상승률(%): (뒤 연도 ÷ 앞 연도 − 1) × 100
 const cur=i=>{ if(isChg()){ const [ya,yb]=per(), a=val(ya,i), b=val(yb,i); return a==null||b==null||a<=0? null : (b/a-1)*100; } return val(Y.indexOf(S.y),i); };
 // ---------- 숫자 표기: 월세는 만원 소수 1자리, 변화는 % 소수 1자리
@@ -189,7 +194,7 @@ function scale(){ const a=[];
 const klass=v=>{ let k=0; while(k<BR.length&&(BR[k]<0? v>BR[k] : v>=BR[k])) k++; return k; };
 const fill=i=>{ const v=cur(i); return v==null? 'var(--out)' : COLS[klass(v)]; };
 // ---------- 지도
-const svg=d3.select("#map"), g=svg.append("g"), obj=BND.objects.sgg;
+const svg=d3.select("#map"), g=svg.append("g"), obj=BND.objects.dong;
 const ix=new Map(D.cd.map((c,i)=>[c,i])), FC=topojson.feature(BND,obj), sgc=d=>String(d.properties.ADM_CD).slice(0,5);
 FC.features.forEach(d=>{ const c=String(d.properties.ADM_CD); d.i=ix.has(c)? ix.get(c) : -1; });
 const proj=d3.geoIdentity().reflectY(true), path=d3.geoPath(proj);
@@ -205,9 +210,9 @@ const key=i=>{ const v=cur(i); return v==null? 'na' : v.toFixed(3); };
 const merge=false;  // 같은 값 합치기는 쓰지 않아요
 const diff=(a,b)=> !merge || key(gi(a))!==key(gi(b));
 let MS,MD;
-function meshes(){ MS=topojson.mesh(BND,obj,(a,b)=>a!==b&&sgc(a).slice(0,2)===sgc(b).slice(0,2)&&diff(a,b));
-  MD=topojson.mesh(BND,obj,(a,b)=>a!==b&&sgc(a).slice(0,2)!==sgc(b).slice(0,2)&&diff(a,b));
-  sggL.attr("d",path(MS)); sidoL.attr("d",path(MD)); }
+const MDG=topojson.mesh(BND,obj,(a,b)=>a!==b&&sgc(a)===sgc(b));  // 같은 시군구 안 동 경계
+MS=topojson.mesh(BND,obj,(a,b)=>a!==b&&sgc(a)!==sgc(b)&&sgc(a).slice(0,2)===sgc(b).slice(0,2)); MD=topojson.mesh(BND,obj,(a,b)=>a!==b&&sgc(a).slice(0,2)!==sgc(b).slice(0,2));
+function meshes(){ dongL.attr("d",path(MDG)); sggL.attr("d",path(MS)); sidoL.attr("d",path(MD)); }
 const byI=new Map(FC.features.map(d=>[d.i,d]));
 let Wc=0,Hc=0,left=0; const reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let ZT=d3.zoomIdentity;
@@ -222,7 +227,7 @@ function size(){ const r=svg.node().getBoundingClientRect(); if(r.width<50||r.he
   const pad=Math.min(Wc,Hc)*0.04, top=Wc>780?0:document.getElementById('head').offsetHeight+18, bottom=Wc>780?0:document.getElementById('read').offsetHeight+18;
   proj.fitExtent([[left+pad,top+pad],[Wc-pad,Hc-bottom-pad]],FC);
   labAnchors();
-  dongs.attr("d",path); dongL.attr("d",null); meshes(); hovP.attr("d",null); pinP.attr("d",S.pin>=0?path(byI.get(S.pin)):null);
+  dongs.attr("d",path); meshes(); hovP.attr("d",null); pinP.attr("d",S.pin>=0?path(byI.get(S.pin)):null);
   svg.call(zoom.transform,d3.zoomIdentity); }
 function toBounds(b,dur){ const [[x0,y0],[x1,y1]]=b, k=Math.min(60,0.85/Math.max((x1-x0)/(Wc-left),(y1-y0)/Hc));
   svg.transition().duration(reduce?0:dur).call(zoom.transform,d3.zoomIdentity.translate(left+(Wc-left)/2,Hc/2).scale(k).translate(-(x0+x1)/2,-(y0+y1)/2)); }
@@ -238,7 +243,7 @@ const SIDO_NM={'11':'서울','21':'부산','22':'대구','23':'인천','24':'광
 const SIDO_LL={'11':[126.98,37.56],'21':[129.05,35.19],'22':[128.6,35.86],'23':[126.64,37.46],'24':[126.85,35.15],'25':[127.39,36.34],'26':[129.26,35.55],'29':[127.26,36.58],'31':[127.35,37.2],'32':[128.3,37.7],'33':[127.7,36.76],'34':[126.85,36.5],'35':[127.15,35.72],'36':[126.95,34.85],'37':[128.75,36.36],'38':[128.25,35.3],'39':[126.55,33.38]};
 const K_SGG=3.5;   // 이 배율부터 시도 대신 시군구 이름 (읍면동 이름은 표시하지 않아요)
 const SGG=d3.groups(obj.geometries,o=>String(o.properties.ADM_CD).slice(0,5)).map(([c,gs])=>({c,geo:topojson.merge(BND,gs),
-  name:(D.n[ix.get(String(gs[0].properties.ADM_CD))]||'').split(' ').pop()}));
+  name:(D.g[ix.get(String(gs[0].properties.ADM_CD))]||'').split(' ').pop()}));
 const LAB={0:[],1:[]}, PL=new URLSearchParams(location.hash.slice(1)).get('l');
 let labOn=PL!=='0'; document.getElementById('labon').checked=labOn;
 function bigPart(geo){ const ps=geo.type==='MultiPolygon'? geo.coordinates.map(c=>({type:'Polygon',coordinates:c})) : [geo];
@@ -271,27 +276,27 @@ function legend(){ const L=d3.select("#legend").html(""), n=COLS.length, tk=[""]
   L.append("div").attr("class","bar").style("grid-template-columns",`repeat(${n},1fr)`).selectAll("span").data(COLS).join("span").style("background",c=>c);
   L.append("div").attr("class","ticks").style("grid-template-columns",`repeat(${n},1fr)`).selectAll("span").data(tk).join("span").text(t=>t);
   if(!isChg()) L.append("div").attr("class","ticks pq").style("grid-template-columns",`repeat(${n},1fr)`).selectAll("span").data([""].concat(BQ.map(p=>p+'%'))).join("span").text(t=>t);
-  const unit= isChg()? `${yname()} 상승률(%)` : '월세(만원) · 아래 줄은 백분위(모든 연도·시군구 기준)';
-  L.append("div").attr("class","keys").html(`<span>${unit}</span><span><i class="sw" style="background:var(--out)"></i>자료 없음</span><span>${merge? '흰 선: 값이 다른 지역 사이 경계(굵은 선 시도)' : '흰 선: 굵은 선 시도 · 가는 선 시군구'}</span>`); }
-const KEY=()=>`${S.v}_${S.st}_${S.w}`, YD=()=>d3.range(NY).filter(k=>D.v[KEY()][k].some(v=>v!=null));  // 값이 있는 연도
+  const unit= isChg()? `${yname()} 상승률(%)` : '월세(만원) · 아래 줄은 백분위(모든 연도·동 기준)';
+  L.append("div").attr("class","keys").html(`<span>${unit}</span><span><i class="sw" style="background:var(--out)"></i>자료 없음</span><span>${merge? '흰 선: 값이 다른 지역 사이 경계(굵은 선 시도)' : '흰 선: 굵은 순서로 시도 · 시군구 · 읍면동'}</span>`); }
+const KEY=()=>`${S.st}_${S.w}`, YD=()=>VT[S.v]? d3.range(NY).filter(k=>VT[S.v][KEY()][k].some(v=>v!=null)) : [];  // 값이 있는 연도
 const medOf=yi=>{ const a=[]; for(let i=0;i<N;i++){ const v=val(yi,i); if(v!=null) a.push(v); } a.sort((x,y)=>x-y); return a.length? a[Math.floor(a.length/2)] : null; };
 function summary(){ const R=d3.select("#readc"); let hi=-1,hv=-Infinity,lo=-1,lv=Infinity,inc=0,dec_=0; const vs=[];
   for(let i=0;i<N;i++){ const v=cur(i); if(v==null) continue; vs.push(v); if(v>hv){ hv=v; hi=i; } if(v<lv){ lv=v; lo=i; } if(v>0) inc++; else if(v<0) dec_++; }
   vs.sort((a,b)=>a-b); const med=vs.length? vs[Math.floor(vs.length/2)] : 0;
   const on=k=> isChg()? (k===per()[0]||k===per()[1]) : Y[k]===S.y;
   const yrs=Y.filter((y,k)=>!isChg()||on(k)).map((y)=>[y,Y.indexOf(y)]).map(([y,k])=>`<dt class="${on(k)?'on':''}">${yl(y)} 중앙값</dt><dd class="${on(k)?'on':''}">${pct(medOf(k))}</dd>`).join('');
-  const nm=i=> i>=0? (D.cd[i].slice(0,2)==='29'? D.n[i] : `${SIDO_NM[D.cd[i].slice(0,2)]} ${D.n[i]}`) : '';
-  const big=(isChg()? pp(med) : pct(med))+'<small> (시군구 중앙값)</small>';
-  const st= (isChg()? yrs : '')+(isChg()? `<dt>오른 시군구</dt><dd>${inc}곳</dd><dt>내린 시군구</dt><dd>${dec_}곳</dd>`
+  const nm=i=> i>=0? `${D.cd[i].slice(0,2)==='29'? '세종' : SIDO_NM[D.cd[i].slice(0,2)]+' '+D.g[i]} ${D.n[i]}` : '';
+  const big=(isChg()? pp(med) : pct(med))+'<small> (동 중앙값)</small>';
+  const st= (isChg()? yrs : '')+(isChg()? `<dt>오른 동</dt><dd>${inc}곳</dd><dt>내린 동</dt><dd>${dec_}곳</dd>`
                         : `<dt>가장 높은 곳</dt><dd>${pct(hv)}</dd><dt></dt><dd>${nm(hi)}</dd><dt>가장 낮은 곳</dt><dd>${pct(lv)}</dd><dt></dt><dd>${nm(lo)}</dd>`);
   R.html(`<p class="name">${VN[S.v]}</p><p class="where">전국 · ${yname()}</p><p class="big">${big}</p><dl class="stats">${st}</dl>
-    ${isChg()?'':`<div class="spark" style="grid-template-columns:repeat(${YD().length},1fr)" role="img" aria-label="연도별 시군구 중앙값">${YD().map(k=>{ const y=Y[k], m=medOf(k), mx=Math.max(...YD().map(j=>medOf(j)||0)); return `<i style="height:${Math.max(2,(m||0)/mx*100)}%;background:${on(k)?IL(.8):IL(.35)}" title="${y}년 ${pct(m)}"></i>`; }).join('')}</div>
+    ${isChg()?'':`<div class="spark" style="grid-template-columns:repeat(${YD().length},1fr)" role="img" aria-label="연도별 동 중앙값">${YD().map(k=>{ const y=Y[k], m=medOf(k), mx=Math.max(...YD().map(j=>medOf(j)||0)); return `<i style="height:${Math.max(2,(m||0)/mx*100)}%;background:${on(k)?IL(.8):IL(.35)}" title="${y}년 ${pct(m)}"></i>`; }).join('')}</div>
     <div class="sparkx" style="grid-template-columns:repeat(${YD().length},1fr)">${YD().map(k=>`<span>'${String(Y[k]).slice(2)}</span>`).join('')}</div>`}
-    <p class="how">막대는 연도별 시군구 중앙값이에요. 시군구에 마우스를 올리거나 누르면 그 지역의 주택유형별 값과 연도별 변화가 나와요.</p>`); }
+    <p class="how">막대는 연도별 동 중앙값이에요. 동에 마우스를 올리거나 누르면 그 지역의 주택유형별 값과 연도별 변화가 나와요.</p>`); }
 function dong(i){ const R=d3.select("#readc"), v=cur(i), P=isChg()? per() : null, yi=isChg()? P[1] : Y.indexOf(S.y), ser=Y.map((y,k)=>val(k,i)), mx=Math.max(1e-9,...ser.map(x=>x||0));
-  const head=`<p class="name">${D.n[i]}</p><p class="where">${D.s[i]}</p>`;
+  const head=`<p class="name">${D.n[i]}</p><p class="where">${D.s[i]} ${D.g[i]}</p>`;
   if(v==null){ R.html(head+`<p class="big">—</p><p class="how">값이 없어요.</p>`); return; }
-  const rows=VARS.map(o=>`<dt class="${o.k===S.v?'on':''}">${o.n}</dt><dd class="${o.k===S.v?'on':''}">${pct(val(yi,i,o.k))}</dd>`).join('');
+  const rows=VARS.map(o=>`<dt class="${o.k===S.v?'on':''}">${o.n}</dt><dd class="${o.k===S.v?'on':''}">${VT[o.k]? pct(val(yi,i,o.k)) : '…'}</dd>`).join('');
   const on=k=> isChg()? (k===P[0]||k===P[1]) : Y[k]===S.y;
   R.html(head+`<p class="big">${isChg()? pp(v) : pct(v)}</p><dl class="stats">${isChg()?`<dt>${Y[P[0]]} → ${yl(Y[P[1]])}</dt><dd>${pct(ser[P[0]])} → ${pct(ser[P[1]])}</dd>`:''}${rows}</dl>
     <div class="spark" style="grid-template-columns:repeat(${YD().length},1fr)" role="img" aria-label="연도별 ${VN[S.v]}">${ser.map((x,k)=>[x,k]).filter(([x,k])=>YD().includes(k)).map(([x,k])=>`<i style="height:${Math.max(2,(x||0)/mx*100)}%;background:${on(k)?IL(.8):IL(.35)}" title="${yl(Y[k])} ${pct(x)}"></i>`).join('')}</div>
@@ -302,7 +307,7 @@ dongs.on("pointerenter",(e,d)=>{ if(d.i<0) return; hov=d.i; hovP.attr("d",path(d
      .on("pointerleave",()=>{ hov=-1; hovP.attr("d",null); show(); })
      .on("click",(e,d)=>{ if(d.i<0) return; S.pin= S.pin===d.i? -1 : d.i; pinP.attr("d",S.pin>=0?path(d):null); show(); });
 // ---------- 조작
-d3.select("#var").selectAll("button").data(VARS).join("button").text(d=>d.n).on("click",(e,d)=>{ S.v=d.k; draw(); });
+d3.select("#var").selectAll("button").data(VARS).join("button").text(d=>d.n).on("click",async (e,d)=>{ S.v=d.k; if(!VT[d.k]){ document.getElementById('cur').textContent='불러오는 중…'; await need(d.k); } draw(); });
 d3.select("#stat").selectAll("button").data(STATS).join("button").text(d=>d.n).on("click",(e,d)=>{ S.st=d.k; draw(); });
 d3.select("#win").selectAll("button").data(WINS).join("button").text(d=>d.n).on("click",(e,d)=>{ S.w=d.k; draw(); });
 const YB=[2015,2020,2025].filter(y=>Y.includes(y));  // 고를 수 있는 연도 (막대 그래프는 모든 연도)
@@ -313,12 +318,12 @@ function buttons(){ d3.selectAll("#var button").attr("aria-pressed",d=>String(d.
   d3.selectAll("#stat button").attr("aria-pressed",d=>String(d.k===S.st)); d3.selectAll("#win button").attr("aria-pressed",d=>String(d.k===S.w));
   const t=[]; if(isChg()) t.push(`${Y[per()[0]]}년 대비 ${Y[per()[1]]}년 상승률이에요(%).`);
   if(S.w!=='y') t.push(`최근 ${S.w==='m3'?3:5}년 평균은 그 해를 포함한 ${S.w==='m3'?3:5}개 연도(예: ${Y[NY-1]-(S.w==='m3'?2:4)}~${Y[NY-1]}년)의 평균이에요.`);
-  const miss=d3.range(N).filter(i=>cur(i)==null).length; if(miss) t.push(`값이 없는 ${miss}개 시군구는 회색이에요.`);
+  const miss=d3.range(N).filter(i=>cur(i)==null).length; if(miss) t.push(`값이 없는 ${miss}개 동은 회색이에요(거래가 없거나 적은 곳).`);
   d3.select("#note").text(t.join(' '));
-  d3.select("#fn").text('* 25·75백분위수: 시군구 안 거래를 월세 순으로 늘어놓았을 때 아래에서 25%, 75% 위치의 값이에요. 값이 0인 곳(거래 없음)은 회색이에요.'); }
+  d3.select("#fn").text('* 25·75백분위수: 동 안 거래를 월세 순으로 늘어놓았을 때 아래에서 25%, 75% 위치의 값이에요. 값이 0인 곳(거래 없음)은 회색이에요.'); }
 d3.selectAll(".views button").on("click",function(){ const v=this.dataset.v; if(v==='all') svg.transition().duration(reduce?0:650).call(zoom.transform,d3.zoomIdentity); else toBounds(boxB(VIEW[v]),650); });
 // 시군구 이름 찾기
-const lab=i=>`${D.n[i]} (${D.s[i]})`, find=new Map(); for(let i=0;i<N;i++) find.set(lab(i),i);
+const lab=i=>`${D.n[i]} (${D.s[i]} ${D.g[i]})`, find=new Map(); for(let i=0;i<N;i++) find.set(lab(i),i);
 d3.select("#dongs").selectAll("option").data(d3.range(N)).join("option").attr("value",lab);
 d3.select("#q").on("change",function(){ const s=this.value.trim(); let i=find.get(s); if(i===undefined){ i=D.n.findIndex(n=>n===s); if(i<0&&s.length>1) i=D.n.findIndex(n=>n.includes(s)); }
   if(i===undefined||i<0||!byI.has(i)) return; const d=byI.get(i); S.pin=i; pinP.attr("d",path(d)); const b=path.bounds(d), m=Math.max(b[1][0]-b[0][0],b[1][1]-b[0][1])*3;
@@ -331,6 +336,7 @@ const rd=document.getElementById('read'), rt=document.getElementById('rtoggle');
 rt.addEventListener('click',()=>{ const m=!rd.classList.contains('more'); rd.classList.toggle('more',m); rt.setAttribute('aria-expanded',String(m)); rt.textContent=m?'간단히 ▾':'자세히 ▴'; });
 svg.on('pointerdown.close',()=>{ if(mob()&&head.classList.contains('open')) setOpen(false); });
 draw();
+for(const o of VARS) need(o.k).then(()=>{ if(hov>=0||S.pin>=0) show(); });  // 나머지 유형도 미리 받아 두기
 })();
 </script>
 </body>
